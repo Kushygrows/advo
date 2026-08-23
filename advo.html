@@ -31,7 +31,7 @@
   automatically by tests/verify_csp_hashes.py, which runs as part of the
   regression suite and CI, specifically to catch this before it ships.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mLhaNvxuHPDomQ+fQ/guuj/PgF2GGVfb2w1kbNPPXVI=' 'sha256-jIIsMJCNNUeEjTwiZK/udFjJPbZRUDCs5sOFpZa+8X4='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src https: http://localhost:11434 http://localhost:1234; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mLhaNvxuHPDomQ+fQ/guuj/PgF2GGVfb2w1kbNPPXVI=' 'sha256-L1NyuYREKvIz6a8HXYmBcl2b4Psxy/FyR6bAzXgSzeY='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src https: http://localhost:11434 http://localhost:1234; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none';">
 <title>Advo — Truth · Context · Evidence</title>
 <meta name="description" content="Advo — the fact-checked content engine for creators and researchers. Sourced facts, bias checking, and platform-ready drafts. Free, offline, no account.">
 <!-- Favicon: the same distilled logomark as .brand-mark in the header (triangle + ring + crossed hammer/sword accent), tested legible down to 16px despite the gradient — the bold ring and solid blue accent carry it at tiny sizes even though the chrome fill itself blurs to flat gray. -->
@@ -2408,9 +2408,27 @@ function renderUpdateStatus(status){
       toastWithAction(`Advo${status.version ? " v" + status.version : ""} is available.`, "ok", "Get it", ()=> window.advoUpdater.openUrl(status.url));
       break;
     }
-    case "error":
-      line.textContent = "Couldn't check for updates — check your connection and try again.";
+    case "dev-mode":
+      line.textContent = "Update checks aren't available in development mode — try this from a packaged build.";
       break;
+    case "error": {
+      line.innerHTML = "";
+      line.append("Couldn't check for updates — check your connection and try again.");
+      // Surfaced instead of silently dropped: a real bug (bad API response,
+      // misconfigured repo, etc.) would otherwise look identical to an
+      // ordinary dropped connection, visible only in DevTools. Inserted as
+      // a text node (not innerHTML), same as the rest of this function, so
+      // whatever the message contains can't be interpreted as markup.
+      if(status.message){
+        const detail = document.createElement("span");
+        detail.className = "small-muted";
+        detail.style.display = "block";
+        detail.style.marginTop = "2px";
+        detail.textContent = `Details: ${status.message}`;
+        line.appendChild(detail);
+      }
+      break;
+    }
     default:
       line.textContent = "";
   }

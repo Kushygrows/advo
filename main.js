@@ -156,7 +156,12 @@ function initUpdater() {
 
   ipcMain.on("advo-check-for-updates", () => {
     if (!app.isPackaged) {
-      sendStatus({ state: "error", message: "Not available in development mode." });
+      // This is expected, ordinary state (every `npm start` / `electron .`
+      // run is unpackaged), not a failure -- give it its own status instead
+      // of overloading "error", so the renderer doesn't tell a developer to
+      // go check their internet connection when the real reason is just
+      // "you're running the dev build."
+      sendStatus({ state: "dev-mode" });
       return;
     }
     if (autoUpdater && detectSelfUpdateCapable()) {
