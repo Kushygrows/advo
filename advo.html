@@ -31,7 +31,7 @@
   automatically by tests/verify_csp_hashes.py, which runs as part of the
   regression suite and CI, specifically to catch this before it ships.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mLhaNvxuHPDomQ+fQ/guuj/PgF2GGVfb2w1kbNPPXVI=' 'sha256-S3sVYqkGEIVs8OfmtYulPumVQ95HfmbsGvmWB6CP+S0='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src https: http://localhost:11434 http://localhost:1234; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mLhaNvxuHPDomQ+fQ/guuj/PgF2GGVfb2w1kbNPPXVI=' 'sha256-3TzGd0XjCuc191s6kP0UtgvLM1+Tc4fL+j2jPqcqQVk='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src https: http://localhost:11434 http://localhost:1234; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none';">
 <title>Advo — Truth · Context · Evidence</title>
 <meta name="description" content="Advo — the fact-checked content engine for creators and researchers. Sourced facts, bias checking, and platform-ready drafts. Free, offline, no account.">
 <!-- Favicon: the same distilled logomark as .brand-mark in the header (triangle + ring + crossed hammer/sword accent), tested legible down to 16px despite the gradient — the bold ring and solid blue accent carry it at tiny sizes even though the chrome fill itself blurs to flat gray. -->
@@ -1103,7 +1103,7 @@
     <textarea id="promptOutput" class="promptbox" readonly style="display:none;"></textarea>
     <div class="row" id="promptCopyRow" style="display:none;">
       <button id="copyPromptBtn" class="secondary">📋 Copy this AI prompt</button>
-      <span class="small-muted" style="align-self:center;">Paste it to Claude, ChatGPT, or any AI chat, then bring its whole reply back and paste it in the box below.</span>
+      <span class="small-muted" style="align-self:center;">Paste it to Claude, ChatGPT, or any AI chat, then bring its whole reply back and paste it in the box below. If it hands you a downloadable file instead of chat text, open that file and paste what's inside it here instead — same result either way.</span>
     </div>
     <div id="syncJsonImportRow" style="display:none;">
       <label for="syncJsonPasteInput" class="small-muted" style="display:block; margin:10px 0 4px;">Got a reply back? Paste the whole thing here — Advo pulls the facts out automatically:</label>
@@ -3219,6 +3219,16 @@ document.getElementById("importPastedJsonBtn").onclick = ()=>{
   toastWithAction(`Loaded "${result.subject}": ${result.count} facts imported.`, "ok", "Undo", undoLastFactChange);
 };
 
+// AI chat tools with a "canvas"/"artifact"/file-creation feature sometimes turn a
+// JSON response into a downloadable file instead of showing it in the chat --
+// testers hit exactly this and had no idea a file had even been created, let
+// alone that they needed to open and copy it. This line heads that off directly
+// in the prompt itself, instead of just hoping "no other text" is enough. It also
+// explicitly allows a ```fenced code block, since the paste-parser below already
+// strips those -- telling the AI "no code fences" while silently tolerating them
+// was a confusing, contradictory signal.
+const PLAIN_TEXT_JSON_RULE = "Reply directly in this chat as plain text (a fenced code block is fine) -- do NOT create a downloadable file, canvas, or artifact for this; I need to copy the JSON straight out of your chat reply, not download it.";
+
 function buildResearchPrompt(topic){
   return `Research the following subject for me, using current, official/primary sources wherever possible: "${topic}"
 
@@ -3227,7 +3237,7 @@ Please:
 2. For each fact, give the exact source URL you verified it against.
 3. Write each fact as a single, neutral, factual sentence or two — no editorializing, no framing, just the verifiable claim.
 4. Double-check anything time-sensitive (deadlines, current status, prices, laws in effect) against the primary source, not your general knowledge, since rules and numbers like this can be outdated or wrong on first pass.
-5. Respond with ONLY a JSON object in exactly this format, no other text, no markdown code fences:
+5. Respond with ONLY a JSON object in exactly this format, no other text. ${PLAIN_TEXT_JSON_RULE}
 
 {"subject": "${topic}", "facts": [{"id": "F1", "text": "...", "source": "https://..."}, {"id": "F2", "text": "...", "source": "https://..."}]}`;
 }
@@ -4771,7 +4781,7 @@ function buildIdeationPrompt(niche){
   const scope = niche ? `in or related to: "${niche}"` : "on any timely, specific topic a political/news/commentary creator could cover";
   return `Suggest 5 specific, timely content subjects ${scope}, as of today. Each should be narrow enough to research
 as a single fact bank (not a broad category) — e.g. "2026 hemp reclassification under H.R. 5371," not "drug policy."
-Respond with ONLY a JSON object in exactly this format, no other text, no markdown code fences:
+Respond with ONLY a JSON object in exactly this format, no other text. ${PLAIN_TEXT_JSON_RULE}
 
 {"subjects": ["...", "...", "...", "...", "..."]}`;
 }
@@ -5006,7 +5016,7 @@ For each one, mark whether it reads as an objective/checkable statement or as th
 subjective judgment. Do not invent anything not present in the notes below — only extract and lightly clean up
 what's actually there. Keep each statement to one or two sentences.
 
-Respond with ONLY a JSON object in exactly this format, no other text, no markdown code fences:
+Respond with ONLY a JSON object in exactly this format, no other text. ${PLAIN_TEXT_JSON_RULE}
 {"chunks": [{"text": "...", "isOpinion": false}, {"text": "...", "isOpinion": true}]}
 
 NOTES:
