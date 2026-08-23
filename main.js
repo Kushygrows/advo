@@ -26,7 +26,11 @@ function createWindow() {
   // video) should open in the user's normal system browser or default
   // app instead of inside Advo.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    // Same http(s)-only allowlist principle applied everywhere else external
+    // URLs reach shell.openExternal (see advo-open-external below) -- a
+    // window.open() call is just as capable of handing us a javascript:
+    // or file: URL as any other source, so it gets the same check.
+    if (typeof url === "string" && /^https:\/\//.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
 
@@ -135,9 +139,25 @@ function initUpdater() {
 
   const sendStatus = (status) => { if (activeWin) activeWin.webContents.send("advo-update-status", status); };
 
+  // Standard Electron IPC hardening (per Electron's own security checklist):
+  // confirm a privileged message actually came from advo.html's own main
+  // frame, not some other frame that found its way into this renderer.
+  // Advo never loads iframes/webviews today so practical risk is low, but
+  // this is cheap defense-in-depth against that changing later without
+  // anyone remembering to add this check then.
+  const isTrustedSender = (event) =>
+    !!(activeWin && !activeWin.isDestroyed() && event.senderFrame === activeWin.webContents.mainFrame);
+
   if (autoUpdater) {
     autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
+    // Never install on a normal app quit -- Advo's whole update philosophy
+    // (see the Settings > Updates panel and advo-instructions.md) is
+    // "suggest, never silently decide." Downloading in the background is
+    // fine since nothing changes on disk yet, but installing an update the
+    // moment Kushy happens to close the app -- without ever clicking
+    // "Restart & Install" -- would be exactly the kind of silent decision
+    // this app promises not to make.
+    autoUpdater.autoInstallOnAppQuit = false;
     autoUpdater.on("checking-for-update", () => sendStatus({ state: "checking" }));
     autoUpdater.on("update-not-available", () => sendStatus({ state: "not-available" }));
     autoUpdater.on("update-available", (info) => sendStatus({ state: "available-auto", version: info && info.version }));
@@ -152,9 +172,13 @@ function initUpdater() {
     });
   }
 
-  ipcMain.handle("advo-get-version", () => app.getVersion());
+  ipcMain.handle("advo-get-version", (event) => {
+    if (!isTrustedSender(event)) return null;
+    return app.getVersion();
+  });
 
-  ipcMain.on("advo-check-for-updates", () => {
+  ipcMain.on("advo-check-for-updates", (event) => {
+    if (!isTrustedSender(event)) return;
     if (!app.isPackaged) {
       // This is expected, ordinary state (every `npm start` / `electron .`
       // run is unpackaged), not a failure -- give it its own status instead
@@ -166,7 +190,12 @@ function initUpdater() {
     }
     if (autoUpdater && detectSelfUpdateCapable()) {
       try {
-        autoUpdater.checkForUpdates();
+        // checkForUpdates() returns a Promise -- a synchronous try/catch
+        // alone won't catch an async rejection, so that's also chained
+        // here. (The 'error' event listener above likely covers the same
+        // failure in practice, but leaving the returned promise unhandled
+        // is still an unhandled-rejection risk worth closing off.)
+        autoUpdater.checkForUpdates().catch(() => checkForUpdatesManual());
       } catch (e) {
         checkForUpdatesManual();
       }
@@ -175,7 +204,8 @@ function initUpdater() {
     }
   });
 
-  ipcMain.on("advo-install-update-now", () => {
+  ipcMain.on("advo-install-update-now", (event) => {
+    if (!isTrustedSender(event)) return;
     if (autoUpdater) autoUpdater.quitAndInstall();
   });
 
@@ -184,6 +214,7 @@ function initUpdater() {
   // API response, not a hardcoded constant, so it gets the same check
   // before shell.openExternal ever sees it.
   ipcMain.on("advo-open-external", (event, url) => {
+    if (!isTrustedSender(event)) return;
     if (typeof url === "string" && /^https:\/\//.test(url)) shell.openExternal(url);
   });
 }
