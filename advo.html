@@ -31,7 +31,7 @@
   automatically by tests/verify_csp_hashes.py, which runs as part of the
   regression suite and CI, specifically to catch this before it ships.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mLhaNvxuHPDomQ+fQ/guuj/PgF2GGVfb2w1kbNPPXVI=' 'sha256-3TzGd0XjCuc191s6kP0UtgvLM1+Tc4fL+j2jPqcqQVk='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src https: http://localhost:11434 http://localhost:1234; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mLhaNvxuHPDomQ+fQ/guuj/PgF2GGVfb2w1kbNPPXVI=' 'sha256-jIIsMJCNNUeEjTwiZK/udFjJPbZRUDCs5sOFpZa+8X4='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src https: http://localhost:11434 http://localhost:1234; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none';">
 <title>Advo — Truth · Context · Evidence</title>
 <meta name="description" content="Advo — the fact-checked content engine for creators and researchers. Sourced facts, bias checking, and platform-ready drafts. Free, offline, no account.">
 <!-- Favicon: the same distilled logomark as .brand-mark in the header (triangle + ring + crossed hammer/sword accent), tested legible down to 16px despite the gradient — the bold ring and solid blue accent carry it at tiny sizes even though the chrome fill itself blurs to flat gray. -->
@@ -837,6 +837,19 @@
           <button type="button" data-motion="reduced" aria-pressed="false">⏸ Reduced (static)</button>
         </div>
         <p class="motion-hint" id="motionHint"></p>
+      </div>
+      <div class="menu-sep" role="separator"></div>
+      <div class="menu-section-label">Updates</div>
+      <div class="menu-settings-block" id="updateSettingsBlock">
+        <p class="small-muted" id="updateVersionLine">Checking version…</p>
+        <div class="a11y-bold-row">
+          <input type="checkbox" id="updateAutoCheck">
+          <label for="updateAutoCheck">Automatically check for updates on launch</label>
+        </div>
+        <div class="row" style="margin-top:6px;">
+          <button type="button" class="secondary" id="updateCheckNowBtn">Check for updates now</button>
+        </div>
+        <p class="motion-hint" id="updateStatusLine" role="status"></p>
       </div>
       <div class="menu-sep" role="separator"></div>
       <button type="button" class="menu-item" role="menuitem" id="menuSettingsPrivacy"><span class="menu-check" aria-hidden="true">🔒</span> Privacy &amp; storage…</button>
@@ -1828,6 +1841,7 @@ function init(){
   initGuidedMode();
   initAppearanceSettings();
   initMotionSettings();
+  initUpdateSettings();
 }
 
 // ---------- GUIDED / CLASSIC VIEW MODE ----------
@@ -2327,6 +2341,116 @@ function initMotionSettings(){
       toast(pref.mode === "reduced" ? "Reduced motion on — animations off." : "Full motion on.", "ok");
     };
   });
+}
+
+// ---------- APP UPDATES (opt-in, desktop app only) ----------
+// advo.html is also run as a plain browser page with no concept of an "app
+// version" to update (see README "Run without installing anything") --
+// window.advoUpdater only exists when main.js's preload script injected it,
+// i.e. only inside the packaged Electron desktop app. Everything here
+// checks for that first and degrades to a plain explanatory note otherwise
+// -- same "no fake capabilities" principle as every other heuristic in this
+// app: never show a working-looking control for something that can't
+// actually work in the current context.
+//
+// This never checks anything on its own. Advo makes zero automatic network
+// calls unless a user explicitly sets one up (Sync, Advo Cloud, a local AI
+// connection) -- see README "Secure by default". This follows the same
+// rule: a check only ever happens because the user clicked "Check for
+// updates now", or because they explicitly turned on the auto-check toggle
+// below, which is off by default.
+const UPDATE_AUTOCHECK_KEY = "advo_update_autocheck";
+
+function loadUpdateAutoCheckPref(){
+  try{ return window.localStorage.getItem(UPDATE_AUTOCHECK_KEY) === "1"; }
+  catch(e){ return false; }
+}
+function saveUpdateAutoCheckPref(on){
+  try{ window.localStorage.setItem(UPDATE_AUTOCHECK_KEY, on ? "1" : "0"); }
+  catch(e){ /* best-effort */ }
+}
+
+function renderUpdateStatus(status){
+  const line = document.getElementById("updateStatusLine");
+  if(!line) return;
+  if(!status){ line.textContent = ""; return; }
+  switch(status.state){
+    case "checking":
+      line.textContent = "Checking for updates…";
+      break;
+    case "not-available":
+      line.textContent = "You're on the latest version.";
+      break;
+    case "available-auto":
+      line.textContent = status.percent
+        ? `Downloading update — ${Math.round(status.percent)}%…`
+        : `Downloading update${status.version ? " v" + status.version : ""}…`;
+      break;
+    case "downloaded": {
+      line.innerHTML = "";
+      line.append(`Update${status.version ? " v" + status.version : ""} downloaded. `);
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "secondary";
+      btn.textContent = "Restart & Install";
+      btn.onclick = ()=> window.advoUpdater.installNow();
+      line.appendChild(btn);
+      toastWithAction(`Advo${status.version ? " v" + status.version : ""} is ready to install.`, "ok", "Restart & Install", ()=> window.advoUpdater.installNow());
+      break;
+    }
+    case "available-manual": {
+      line.innerHTML = "";
+      line.append(`Advo${status.version ? " v" + status.version : ""} is available. `);
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "secondary";
+      btn.textContent = "Get it";
+      btn.onclick = ()=> window.advoUpdater.openUrl(status.url);
+      line.appendChild(btn);
+      toastWithAction(`Advo${status.version ? " v" + status.version : ""} is available.`, "ok", "Get it", ()=> window.advoUpdater.openUrl(status.url));
+      break;
+    }
+    case "error":
+      line.textContent = "Couldn't check for updates — check your connection and try again.";
+      break;
+    default:
+      line.textContent = "";
+  }
+}
+
+function initUpdateSettings(){
+  const block = document.getElementById("updateSettingsBlock");
+  if(!block) return;
+
+  if(!window.advoUpdater){
+    // Plain browser / non-Electron context -- nothing here can actually
+    // work, so don't show a checkbox and button that quietly do nothing.
+    block.innerHTML = `<p class="small-muted">Update checks are only available in the Advo desktop app.</p>`;
+    return;
+  }
+
+  const versionLine = document.getElementById("updateVersionLine");
+  const checkbox = document.getElementById("updateAutoCheck");
+  const checkBtn = document.getElementById("updateCheckNowBtn");
+
+  window.advoUpdater.getVersion().then(v=>{
+    if(versionLine) versionLine.textContent = `You're running Advo v${v}.`;
+  }).catch(()=>{ if(versionLine) versionLine.textContent = ""; });
+
+  checkbox.checked = loadUpdateAutoCheckPref();
+  checkbox.onchange = ()=>{
+    saveUpdateAutoCheckPref(checkbox.checked);
+    toast(checkbox.checked ? "Advo will check for updates on launch from now on." : "Automatic update checks turned off.", "ok");
+  };
+
+  checkBtn.onclick = ()=>{
+    renderUpdateStatus({state:"checking"});
+    window.advoUpdater.check();
+  };
+
+  window.advoUpdater.onStatus(renderUpdateStatus);
+
+  if(loadUpdateAutoCheckPref()){
+    setTimeout(()=> window.advoUpdater.check(), 2500);
+  }
 }
 
 // ---------- SOURCE TIER / DOMAIN HELPERS ----------

@@ -5,7 +5,7 @@
   "main": "main.js",
   "author": {
     "name": "Kushy",
-    "email": "echoofeyziq@gmail.com"
+    "email": "kushsyndicate@gmail.com"
   },
   "license": "MIT",
   "private": true,
@@ -14,6 +14,9 @@
     "dist:linux": "electron-builder --linux AppImage deb",
     "dist:win": "electron-builder --win nsis portable",
     "dist": "electron-builder --linux AppImage deb --win nsis portable"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.9"
   },
   "devDependencies": {
     "electron": "^43.0.0",
@@ -29,6 +32,7 @@
     },
     "files": [
       "main.js",
+      "preload.js",
       "advo.html",
       "advo-tutorial.mp4",
       "build/icon.png",
@@ -38,11 +42,17 @@
       "output": "dist"
     },
     "win": {
-      "target": ["nsis", "portable"],
+      "target": [
+        "nsis",
+        "portable"
+      ],
       "icon": "build/icon.ico"
     },
     "linux": {
-      "target": ["AppImage", "deb"],
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "icon": "build/icon.png",
       "category": "Utility"
     },
