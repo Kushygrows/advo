@@ -1,6 +1,6 @@
 {
   "name": "advo",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A fact-based content builder for creators — pick a fact, pick an angle, format for any platform. Runs entirely offline, no account required.",
   "main": "main.js",
   "author": {
