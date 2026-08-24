@@ -43,6 +43,18 @@ jobs:
         with:
           node-version: 20
 
+      - name: Run main.js IPC/updater tests
+        # Plain-Node mock harness (no Electron install needed) covering
+        # main.js's security-sensitive logic -- IPC sender validation,
+        # autoInstallOnAppQuit, the checkForUpdates().catch() fallback --
+        # which node --check (below, via run_regression.py) only syntax-
+        # checks and the Playwright suite never touches at all, since it
+        # only ever loads advo.html as a plain page. Added 2026-08-23 per
+        # the Platform Architecture & Tool Suite Planning chat's review of
+        # that day's auto-updater/IPC-hardening fix. Runs first, same
+        # "fail loud and fast" reasoning as verify_csp_hashes.py below.
+        run: node tests/test_main_ipc.js
+
       - name: Install Playwright + Chromium
         run: |
           pip install -r tests/requirements.txt

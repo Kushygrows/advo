@@ -47,7 +47,20 @@ if ($needsForce) {
     Write-Host "Repo was just reinitialized -- force-pushing (safe: private repo, solo pusher)." -ForegroundColor Yellow
     git push -u origin main --force
 } else {
-    git push
+    # A normal `git push` fails if this checkout has no upstream tracking
+    # branch configured yet -- happens on a fresh clone, or any checkout
+    # where main was never explicitly pushed with -u before. Detect that
+    # case up front and set the tracking branch automatically instead of
+    # leaving Kushy to fix it by hand (2026-08-23: this exact gap caused a
+    # manual `git push --set-upstream origin main` recovery after an
+    # otherwise-clean auto-updater security push).
+    git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "No upstream tracking branch set -- pushing with -u origin main..." -ForegroundColor Yellow
+        git push -u origin main
+    } else {
+        git push
+    }
 }
 
 Write-Host ""
