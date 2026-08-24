@@ -109,9 +109,15 @@ async def main():
         # on the refactor).
         await page.click("#modeClassicBtn")
         await page.wait_for_timeout(200)
-        import os
-        tmp_json = "/tmp/test_import_facts.json"
-        with open(tmp_json, "w") as f:
+        import os, tempfile
+        # tempfile.mkstemp() instead of a hardcoded /tmp path -- CodeFactor
+        # flagged the old hardcoded path as a probable-insecure predictable
+        # temp file (real risk here is low: throwaway test fixture, no
+        # sensitive data, single-tenant CI runner -- but mkstemp() creates
+        # a unique, non-predictable, securely-permissioned file, which
+        # removes the whole symlink-race class of issue for free).
+        tmp_fd, tmp_json = tempfile.mkstemp(suffix=".json")
+        with os.fdopen(tmp_fd, "w") as f:
             json.dump(CANNABIS_JSON, f)
         async with page.expect_file_chooser() as fc_info:
             await page.click("label:has-text('Import JSON')")
@@ -121,6 +127,7 @@ async def main():
         fact_bank_text2 = await page.locator("#factBankList").inner_text()
         assert "F1" in fact_bank_text2
         print("Test5 PASSED: Classic-mode file-based Import JSON still works after refactor")
+        os.remove(tmp_json)
 
         if errors:
             print("ERRORS FOUND:")

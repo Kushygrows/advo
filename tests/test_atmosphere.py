@@ -38,7 +38,13 @@ async def main():
         assert "ambient" not in str(top_el_tag).lower()
 
         # 3. Screenshot for visual sanity check
-        await page.screenshot(path="/tmp/advo_atmosphere_default.png")
+        # tempfile.mkstemp() instead of a hardcoded /tmp path -- same
+        # CodeFactor finding and same reasoning as
+        # test_sync_paste_and_bottom_nav.py's Import JSON fixture.
+        import tempfile
+        screenshot_fd, screenshot_path = tempfile.mkstemp(suffix="_advo_atmosphere_default.png")
+        os.close(screenshot_fd)
+        await page.screenshot(path=screenshot_path)
 
         # 4. Open Settings menu, verify Motion section present with two buttons
         await page.click("#appMenuBar .menu-root:has-text('Settings') > button")
