@@ -84,7 +84,8 @@ async def main():
         # free-tier 280 limit, not the still-checked 25,000 one.)
         await page.evaluate("""() => {
             state.premiumPlatforms.delete('x');
-            state.factIndex = 0;
+            facts.push({id: 'FSHORT', text: 'A short test draft.', source: 'https://example.gov/short'});
+            state.factIndex = facts.length - 1;
             state.selectedPlatforms = new Set(['x']);
             renderToday(); renderPreviews();
         }""")
