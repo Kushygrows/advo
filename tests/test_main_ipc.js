@@ -223,7 +223,7 @@ require(mainJsPath);
     ipcListeners["advo-open-external"](trustedEvent, "https://example.com/should-open");
     check(
       "advo-open-external opens the URL for a trusted sender",
-      openedUrls.includes("https://example.com/should-open")
+      openedUrls.length === 1 && openedUrls[0] === "https://example.com/should-open"
     );
 
     fakeAutoUpdater._quitAndInstallCalled = false;

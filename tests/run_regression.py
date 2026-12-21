@@ -6,9 +6,9 @@ and for local checks before pushing a fix.
 Usage:
     python3 tests/run_regression.py
 """
+import pathlib
 import subprocess
 import sys
-import pathlib
 
 TESTS_DIR = pathlib.Path(__file__).resolve().parent
 
@@ -16,6 +16,7 @@ TESTS_DIR = pathlib.Path(__file__).resolve().parent
 # lives in this folder -- if you add a new test_*.py file here, add its name
 # below too, or it will silently never run in CI.
 TESTS = [
+    "test_verify_csp_hashes.py",
     "test_dorking.py",
     "test_smart_search.py",
     "test_stale_sample.py",
@@ -25,6 +26,7 @@ TESTS = [
     "test_mobile.py",
     "test_sync_paste_and_bottom_nav.py",
     "test_subject_enter_key.py",
+    "test_sync_probe_timeout.py",
     "test_video_and_report.py",
     "test_autofit_premium.py",
     "test_clipboard_and_focustrap.py",
@@ -42,7 +44,7 @@ def main():
 
     # Runs first, and separately from the Playwright suite below, because a
     # stale CSP hash makes the ENTIRE app fail to run under CSP enforcement
-    # -- if this doesn't run first, all 12 tests below would fail with
+    # -- if this doesn't run first, the browser tests below would fail with
     # confusing, unrelated-looking browser errors instead of one clear
     # message pointing at the actual cause.
     print("=== Running verify_csp_hashes.py ===", flush=True)

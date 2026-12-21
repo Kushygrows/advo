@@ -1,25 +1,40 @@
-import asyncio, sys, json
-import os, pathlib
+import asyncio
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-_PW_CHROMIUM_PATH = os.environ.get("PW_CHROMIUM_PATH")  # optional override; unset -> Playwright uses its own installed browser
+from local_ai_fixture import OfflineDiscovery
 from playwright.async_api import async_playwright
 
-FILE = pathlib.Path(__file__).resolve().parent.parent.joinpath("advo.html").as_uri()
+FILE = (Path(__file__).resolve().parents[1] / "advo.html").as_uri()
 
-CANNABIS_JSON = {"subject": "Cannabis", "facts": [
-    {"id": "F1", "text": "Marijuana (cannabis) remains classified as a Schedule I controlled substance under the federal Controlled Substances Act.", "source": "https://www.dea.gov/marijuana-rescheduling-regulatory-actions"},
-    {"id": "F2", "text": "On April 23, 2026, the Justice Department and DEA issued an order placing FDA-approved marijuana drug products into Schedule III.", "source": "https://www.justice.gov/opa/pr/justice-department-places-fda-approved-marijuana-products-and-products-containing-marijuana"},
-    {"id": "F3", "text": "DEA scheduled a formal administrative hearing on reclassifying marijuana, set to begin June 29, 2026.", "source": "https://www.federalregister.gov/documents/2026/04/28/2026-08177/schedules-of-controlled-substances-rescheduling-of-marijuana"}
-]}
+SAMPLE_FACTS = [
+    {
+        "id": "F1",
+        "text": "Marijuana (cannabis) remains classified as a Schedule I controlled substance under the federal Controlled Substances Act.",
+        "source": "https://www.dea.gov/marijuana-rescheduling-regulatory-actions",
+    },
+    {
+        "id": "F2",
+        "text": "On April 23, 2026, the Justice Department and DEA issued an order placing FDA-approved marijuana drug products into Schedule III.",
+        "source": "https://www.justice.gov/opa/pr/justice-department-places-fda-approved-marijuana-products-and-products-containing-marijuana",
+    },
+    {
+        "id": "F3",
+        "text": "DEA scheduled a formal administrative hearing on reclassifying marijuana, set to begin June 29, 2026.",
+        "source": "https://www.federalregister.gov/documents/2026/04/28/2026-08177/schedules-of-controlled-substances-rescheduling-of-marijuana",
+    },
+]
+CANNABIS_JSON = {"subject": "Cannabis", "facts": SAMPLE_FACTS}
 
-async def main():
-    errors = []
+
+async def main() -> None:
+    offline = OfflineDiscovery()
     async with async_playwright() as p:
-        browser = await p.chromium.launch(**({"executable_path": _PW_CHROMIUM_PATH} if _PW_CHROMIUM_PATH else {}))
-        page = await browser.new_page(viewport={"width":1280,"height":900})
-        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
-        _IGNORED_CONSOLE_ERRORS = ("Failed to load resource: net::ERR_CONNECTION_REFUSED",)  # app's own best-effort local-AI-server probe (detectLocalAI()); expected/harmless with no local AI server running
-        page.on("console", lambda m: errors.append(f"console.error: {m.text}") if m.type == "error" and m.text not in _IGNORED_CONSOLE_ERRORS else None)
+        browser = await p.chromium.launch(executable_path=os.getenv("PW_CHROMIUM_PATH"))
+        page = await browser.new_page(viewport={"width": 1280, "height": 900})
+        await offline.install(page)
 
         await page.goto(FILE)
         await page.wait_for_timeout(400)
@@ -38,7 +53,9 @@ async def main():
         # The paste-JSON row should now be visible (this is the core bug fix).
         paste_row_visible = await page.locator("#syncJsonImportRow").is_visible()
         print("paste row visible after Sync fallback:", paste_row_visible)
-        assert paste_row_visible, "syncJsonImportRow should be visible in Guided mode after the fallback triggers"
+        assert paste_row_visible, (
+            "syncJsonImportRow should be visible in Guided mode after the fallback triggers"
+        )
 
         # Paste the exact JSON shape a tester got back from an AI chat.
         await page.fill("#syncJsonPasteInput", json.dumps(CANNABIS_JSON))
@@ -75,7 +92,9 @@ async def main():
         await page.wait_for_timeout(200)
         bottom_continue_visible = await page.locator("#guidedContinueBtnBottom").is_visible()
         bottom_back_visible = await page.locator("#guidedBackBtnBottom").is_visible()
-        print("bottom continue visible:", bottom_continue_visible, "| bottom back visible:", bottom_back_visible)
+        print(
+            "bottom continue visible:", bottom_continue_visible, "| bottom back visible:", bottom_back_visible
+        )
         assert bottom_continue_visible and bottom_back_visible
 
         await page.click("#guidedContinueBtnBottom")
@@ -89,7 +108,9 @@ async def main():
         # Use a fresh page with an empty fact bank so step 1's validation
         # reliably blocks (step 4 has a platform pre-selected by default,
         # so it wouldn't block here).
-        page2 = await browser.new_page(viewport={"width":1280,"height":900})
+        page2 = await browser.new_page(viewport={"width": 1280, "height": 900})
+        second = OfflineDiscovery()
+        await second.install(page2)
         await page2.goto(FILE)
         await page2.wait_for_timeout(400)
         await page2.evaluate("clearFactBank(true)")
@@ -102,6 +123,8 @@ async def main():
         print("top tip text on blocked continue:", top_tip_text)
         assert len(bottom_tip_text.strip()) > 0
         assert bottom_tip_text.strip() == top_tip_text.strip()
+        assert not second.errors, second.errors
+        assert not second.requests, "Navigation alone must not trigger discovery"
         await page2.close()
         print("Test4 PASSED: validation tip also shows at the bottom")
 
@@ -109,34 +132,29 @@ async def main():
         # on the refactor).
         await page.click("#modeClassicBtn")
         await page.wait_for_timeout(200)
-        import os, tempfile
-        # tempfile.mkstemp() instead of a hardcoded /tmp path -- CodeFactor
-        # flagged the old hardcoded path as a probable-insecure predictable
-        # temp file (real risk here is low: throwaway test fixture, no
-        # sensitive data, single-tenant CI runner -- but mkstemp() creates
-        # a unique, non-predictable, securely-permissioned file, which
-        # removes the whole symlink-race class of issue for free).
-        tmp_fd, tmp_json = tempfile.mkstemp(suffix=".json")
-        with os.fdopen(tmp_fd, "w") as f:
-            json.dump(CANNABIS_JSON, f)
-        async with page.expect_file_chooser() as fc_info:
-            await page.click("label:has-text('Import JSON')")
-        file_chooser = await fc_info.value
-        await file_chooser.set_files(tmp_json)
-        await page.wait_for_timeout(400)
-        fact_bank_text2 = await page.locator("#factBankList").inner_text()
-        assert "F1" in fact_bank_text2
+        # A previous paste also populated F1. Prove the file import brings
+        # it back rather than accepting stale state if the handler never runs.
+        await page.evaluate("clearFactBank(true)")
+        fact_bank = page.locator("#factBankList")
+        assert "F1" not in await fact_bank.inner_text()
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "facts.json"
+            path.write_text(json.dumps(CANNABIS_JSON), encoding="utf-8")
+            async with page.expect_file_chooser() as chooser:
+                await page.click("label:has-text('Import JSON')")
+            file_chooser = await chooser.value
+            await file_chooser.set_files(path)
+            first = fact_bank.locator(".fact-item").first
+            await first.wait_for(state="visible", timeout=2000)
+            assert SAMPLE_FACTS[0]["text"] in await first.inner_text()
+            assert "F1" in await fact_bank.inner_text()
+            assert await page.evaluate("facts.length") == len(SAMPLE_FACTS)
         print("Test5 PASSED: Classic-mode file-based Import JSON still works after refactor")
-        os.remove(tmp_json)
 
-        if errors:
-            print("ERRORS FOUND:")
-            for e in errors: print(" -", e)
-        else:
-            print("No console/page errors.")
-
+        offline.check()
         await browser.close()
-        if errors: sys.exit(1)
         print("ALL SYNC-PASTE + BOTTOM-NAV TESTS PASSED")
 
-asyncio.run(main())
+
+if __name__ == "__main__":
+    asyncio.run(main())
