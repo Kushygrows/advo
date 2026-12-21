@@ -12,9 +12,9 @@ FILE = (Path(__file__).resolve().parents[1] / "advo.html").as_uri()
 
 
 async def check_timeout(browser: Browser, action: str) -> None:
+    offline = OfflineDiscovery(stall=True)
     page = await browser.new_page()
     try:
-        offline = OfflineDiscovery(stall=True)
         await offline.install(page)
         await page.goto(FILE)
         await page.fill("#newSubjectInput", "Test subject")
@@ -45,7 +45,10 @@ async def check_timeout(browser: Browser, action: str) -> None:
         durations = ", ".join(f"{t:.2f}s" for t in offline.durations)
         print(f"{action}: cancelled after {durations}; fallback visible in {elapsed:.2f}s")
     finally:
-        await page.close()
+        try:
+            await asyncio.wait_for(offline.release_stalled(), timeout=3)
+        finally:
+            await page.close()
 
 
 async def main() -> None:

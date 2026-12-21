@@ -20,6 +20,7 @@ class OfflineDiscovery:
     started: dict[str, float] = field(default_factory=dict)
     durations: list[float] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    _stalled: list[Route] = field(default_factory=list, init=False, repr=False)
 
     async def install(self, page: Page) -> None:
         page.on("pageerror", lambda error: self.errors.append(f"pageerror: {error}"))
@@ -51,10 +52,17 @@ class OfflineDiscovery:
             return
         self.requests.append(request.url)
         self.started[request.url] = monotonic()
-        if not self.stall:
+        if self.stall:
+            # The application, not the fixture, must cancel each probe.
+            self._stalled.append(route)
+        else:
             await route.abort("connectionrefused")
-        # In the stall case, leave the route unanswered. Only the application's
-        # AbortController should cancel it and advance to the next candidate.
+
+    async def release_stalled(self) -> None:
+        # Browser cancellation does not resolve Playwright's route handler.
+        # Settle it only in teardown, after the real deadlines were checked.
+        while self._stalled:
+            await self._stalled.pop().abort("aborted")
 
     def check(self) -> None:
         assert not self.errors, self.errors

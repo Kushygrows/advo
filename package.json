@@ -5,7 +5,7 @@
   "main": "main.js",
   "author": {
     "name": "Kushy",
-    "email": "kushsyndicate@gmail.com"
+    "email": "280459347+Kushygrows@users.noreply.github.com"
   },
   "license": "MIT",
   "private": true,
@@ -21,6 +21,11 @@
   "devDependencies": {
     "electron": "^43.0.0",
     "electron-builder": "^26.15.3"
+  },
+  "overrides": {
+    "node-gyp@12.4.0": "13.2.0",
+    "tar@7.5.24": "8.1.10",
+    "semver@7.7.4": "7.8.6"
   },
   "build": {
     "appId": "com.advo.app",
