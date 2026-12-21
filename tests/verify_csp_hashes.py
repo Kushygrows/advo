@@ -20,44 +20,85 @@ Usage:
                                                     # CSP content= value to
                                                     # paste in if it's stale
 """
+
 import base64
 import hashlib
 import pathlib
-import re
 import sys
+from html.parser import HTMLParser
 
 ADVO_HTML = pathlib.Path(__file__).resolve().parent.parent / "advo.html"
 
 
-def compute_hashes(html):
-    blocks = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", html, re.DOTALL)
-    # Only inline blocks matter for CSP hashing -- if a future edit adds a
-    # <script src="..."> tag, its body is empty here, which would produce a
-    # wrong/misleading hash for it. There are none as of 2026-08-20 (both
-    # blocks are inline), but flag it rather than silently mis-hash one.
+class PageScripts(HTMLParser):
+    """Read the page's single CSP and verbatim inline bodies in document order."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.policies: list[str] = []
+        self.blocks: list[str] = []
+        self._parts: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # HTMLParser lowercases attribute names but not their values or script data.
+        if tag == "script":
+            self._parts = None if any(name == "src" for name, _ in attrs) else []
+        elif tag == "meta":
+            # HTML keeps the first occurrence of a duplicate attribute.
+            fields = dict(reversed(attrs))
+            if (fields.get("http-equiv") or "").lower() == "content-security-policy":
+                self.policies.append(fields.get("content") or "")
+
+    def handle_data(self, data: str) -> None:
+        if self._parts is not None:
+            self._parts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script" and self._parts is not None:
+            self.blocks.append("".join(self._parts))
+            self._parts = None
+
+    @classmethod
+    def parse(cls, html: str) -> "PageScripts":
+        page = cls()
+        page.feed(html)
+        page.close()
+        return page
+
+
+def compute_hashes(html: str) -> list[str]:
     hashes = []
-    for body in blocks:
+    for body in PageScripts.parse(html).blocks:
         digest = hashlib.sha256(body.encode("utf-8")).digest()
         hashes.append("sha256-" + base64.b64encode(digest).decode("ascii"))
     return hashes
 
 
-def current_csp_hashes(html):
-    m = re.search(r'Content-Security-Policy"\s+content="([^"]*)"', html)
-    if not m:
+def current_csp_hashes(html: str) -> tuple[str | None, list[str]]:
+    policies = PageScripts.parse(html).policies
+    if not policies:
         return None, []
-    csp = m.group(1)
-    script_src_m = re.search(r"script-src\s+([^;]+);", csp)
-    if not script_src_m:
-        return csp, []
-    declared = re.findall(r"'(sha256-[^']+)'", script_src_m.group(1))
-    return csp, declared
+    if len(policies) != 1:
+        raise ValueError("Expected one Content-Security-Policy meta tag in advo.html")
+
+    policy = policies[0]
+    for directive in policy.split(";"):
+        tokens = directive.split()
+        if tokens and tokens[0].lower() == "script-src":
+            return policy, [
+                token[1:-1] for token in tokens[1:] if token.startswith("'sha256-") and token.endswith("'")
+            ]
+    return policy, []
 
 
 def main():
     html = ADVO_HTML.read_text(encoding="utf-8")
     actual = compute_hashes(html)
-    csp, declared = current_csp_hashes(html)
+    try:
+        csp, declared = current_csp_hashes(html)
+    except ValueError as exc:
+        print(f"ERROR: {exc}")
+        sys.exit(1)
 
     if csp is None:
         print("ERROR: no Content-Security-Policy meta tag found in advo.html")
@@ -65,7 +106,9 @@ def main():
 
     if set(actual) != set(declared):
         print("CSP script-src hashes are STALE -- do not ship this as-is.")
-        print(f"  {len(declared)} hash(es) declared in the CSP tag, {len(actual)} inline <script> block(s) found.")
+        print(
+            f"  {len(declared)} hash(es) declared in the CSP tag, {len(actual)} inline <script> block(s) found."
+        )
         print("  Declared:", declared)
         print("  Actual:  ", actual)
         if "--print" in sys.argv:
